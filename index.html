@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="8 秒显示器检测，自动恢复。">
+<meta name="theme-color" content="#0078D7">
+<title>显示检测</title>
+<style>
+  :root {
+    --blue: #0078D7;
+    --ink: #1b1b1b;
+    --muted: #5f6368;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; overscroll-behavior: none;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #0b0d12; color: #fff;
+    user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  .layer {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .layer.hidden { display: none; }
+
+  #errorLayer {
+    background:
+      radial-gradient(circle at 20% 20%, rgba(80, 120, 255, .20), transparent 45%),
+      radial-gradient(circle at 85% 80%, rgba(0, 200, 180, .14), transparent 45%),
+      #0b0d12;
+    padding: 24px;
+  }
+  .dialog {
+    width: 100%; max-width: 360px;
+    background: #f3f3f3; color: var(--ink);
+    border-radius: 12px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .08);
+    padding: 20px 20px 16px;
+    animation: pop .22s ease-out both;
+  }
+  @keyframes pop {
+    from { transform: scale(.96); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+  .dialog-top { display: flex; gap: 14px; align-items: flex-start; }
+  .err-icon {
+    width: 42px; height: 42px; flex: 0 0 auto;
+    border-radius: 50%; background: #c42b1c; color: #fff;
+    font-size: 28px; font-weight: 600; line-height: 42px; text-align: center;
+  }
+  .dialog h1 { margin: 1px 0 8px; font-size: 18px; font-weight: 600; }
+  .dialog p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.55; color: #333; }
+  .dialog .code {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px; color: #666; word-break: break-all;
+  }
+  .collect { margin-top: 10px; font-size: 11.5px; color: #777; }
+  .dialog-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .dialog button {
+    min-width: 84px; height: 34px;
+    border: 1px solid #d0d0d0; border-radius: 6px;
+    background: #fff; color: #1b1b1b;
+    font-size: 14px; font-family: inherit;
+  }
+  .dialog button:active { background: #e8e8e8; }
+
+  #bsodLayer {
+    background: var(--blue); color: #fff;
+    display: block;
+    padding: calc(9vh + env(safe-area-inset-top)) 8vw calc(7vh + env(safe-area-inset-bottom));
+  }
+  .face { font-size: 72px; font-weight: 300; line-height: 1; margin-bottom: 22px; }
+  .bsod-main { font-size: 20px; line-height: 1.5; margin-bottom: 14px; font-weight: 400; }
+  .bsod-sub { font-size: 15px; line-height: 1.5; opacity: .95; margin-bottom: 28px; }
+  .bsod-progress { font-size: 15px; }
+  .bsod-foot {
+    position: absolute; left: 8vw; right: 8vw;
+    bottom: calc(5vh + env(safe-area-inset-bottom));
+    font-size: 11.5px; line-height: 1.6; opacity: .95;
+  }
+  .bsod-foot .stop { margin-top: 8px; font-size: 12.5px; }
+
+  #recoverLayer {
+    background: #f6f7f9; color: #1b1b1b;
+    flex-direction: column; gap: 14px;
+    padding: 32px; text-align: center;
+  }
+  .check {
+    width: 72px; height: 72px; border-radius: 50%;
+    background: #e7f7ee; color: #1a9c55;
+    font-size: 42px; font-weight: 700; line-height: 72px; text-align: center;
+  }
+  #recoverLayer h2 { margin: 0; font-size: 20px; font-weight: 600; }
+  #recoverLayer p { margin: 0; font-size: 14px; color: var(--muted); }
+  #recoverLayer .joke { font-size: 15px; color: #1b1b1b; }
+  #closeBtn {
+    margin-top: 8px; min-width: 140px; height: 40px;
+    border: 0; border-radius: 999px;
+    background: #1b1b1b; color: #fff;
+    font-size: 14px; font-family: inherit;
+  }
+  #closeBtn:active { opacity: .8; }
+  .tip { margin-top: 4px; font-size: 12px; color: #8a8f98; }
+
+  @media (min-width: 600px) {
+    .face { font-size: 96px; }
+  }
+  @media (min-width: 900px) {
+    .dialog { max-width: 520px; padding: 26px 26px 20px; }
+    .dialog h1 { font-size: 20px; }
+    .dialog p { font-size: 15px; }
+    .face { font-size: 96px; }
+    .bsod-main { font-size: 30px; }
+    .bsod-sub { font-size: 22px; }
+    .bsod-progress { font-size: 22px; }
+    .bsod-foot { font-size: 16px; }
+    .bsod-foot .stop { font-size: 18px; }
+  }</style>
+</head>
+<body>
+<div class="layer" id="errorLayer">
+  <div class="dialog">
+    <div class="dialog-top">
+      <div class="err-icon">×</div>
+      <div>
+        <h1>应用程序错误</h1>
+        <p>0x00007FFE5A2B10C4 指令引用了 0x0000000000000000 内存。</p>
+        <p>该内存不能为 written。</p>
+        <p>要终止程序，请单击“确定”。</p>
+      </div>
+    </div>
+    <div class="code">错误模块：ntdll.dll</div>
+    <div class="collect">正在收集错误信息…</div>
+    <div class="dialog-actions"><button id="okBtn" type="button">确定</button></div>
+  </div>
+</div>
+
+<div class="layer hidden" id="bsodLayer">
+  <div style="width:100%; height:100%; position:relative;">
+    <div class="face">:(</div>
+    <div class="bsod-main">你的设备遇到问题，需要重新启动。</div>
+    <div class="bsod-sub">我们只收集某些错误信息，然后为你重新启动。</div>
+    <div class="bsod-progress" id="progress">0% 完成</div>
+    <div class="bsod-foot">
+      有关此问题的详细信息和可能的解决方法，请访问 https://www.windows.com/stopcode<br>
+      如果致电支持人员，请向他们提供以下信息：
+      <div class="stop">停止代码：CRITICAL_PROCESS_DIED</div>
+    </div>
+  </div>
+</div>
+
+<div class="layer hidden" id="recoverLayer">
+  <div class="check">✓</div>
+  <h2>系统已恢复正常</h2>
+  <p class="joke">虚惊一场 😜</p>
+  <p>刚才只是你的手机打了个喷嚏。</p>
+  <button id="closeBtn" type="button">关闭页面</button>
+  <div class="tip">如果关不掉，请用右上角菜单关闭</div>
+</div>
+
+<script>
+(function () {
+  var errorLayer = document.getElementById("errorLayer");
+  var bsodLayer = document.getElementById("bsodLayer");
+  var recoverLayer = document.getElementById("recoverLayer");
+  var progressEl = document.getElementById("progress");
+  var okBtn = document.getElementById("okBtn");
+  var closeBtn = document.getElementById("closeBtn");
+  var timeoutIds = [];
+  var progressTimer = null;
+  var phase = "error";
+
+  function later(fn, ms) {
+    timeoutIds.push(setTimeout(fn, ms));
+  }
+
+  function clearTimers() {
+    timeoutIds.forEach(clearTimeout);
+    timeoutIds = [];
+    if (progressTimer) {
+      clearInterval(progressTimer);
+      progressTimer = null;
+    }
+  }
+
+  function showBsod() {
+    if (phase !== "error") { return; }
+    phase = "bsod";
+    clearTimers();
+    errorLayer.classList.add("hidden");
+    bsodLayer.classList.remove("hidden");
+
+    var duration = 5000;
+    var started = Date.now();
+    progressTimer = setInterval(function () {
+      var pct = Math.min(100, Math.round((Date.now() - started) / duration * 100));
+      progressEl.textContent = pct + "% 完成";
+    }, 100);
+
+    later(function () {
+      showRecover();
+    }, duration);
+  }
+
+  function showRecover() {
+    if (phase !== "bsod") { return; }
+    phase = "recover";
+    clearTimers();
+    bsodLayer.classList.add("hidden");
+    recoverLayer.classList.remove("hidden");
+    document.body.style.touchAction = "auto";
+  }
+
+  okBtn.addEventListener("click", showBsod);
+  later(showBsod, 3000);
+
+  closeBtn.addEventListener("click", function () {
+    try { window.close(); } catch (e) {}
+    setTimeout(function () {
+      if (!document.hidden) {
+        closeBtn.textContent = "请手动关闭页面";
+      }
+    }, 300);
+  });
+})();
+</script>
+<noscript><style>#errorLayer,#bsodLayer{display:none!important}#recoverLayer{display:flex!important}</style></noscript>
+</body>
+</html>
